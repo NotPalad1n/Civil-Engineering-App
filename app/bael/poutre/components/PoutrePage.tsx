@@ -6,7 +6,7 @@ import { calculerPreDimResultats, PreDimFormData, PreDimResults } from './PreDim
 import ResultatsPreDimPoutre from './PreDim/ResultatsPreDimPoutre'
 
 import FormPreDimPoutre from './PreDim/FormPreDimPoutre';
-import { calculerBaseResultats, FormData, BaseResults } from './Dim/calculs';
+import { calculerBaseResultats, FormData, BaseResults, CalculationModes } from './Dim/calculs';
 import ResultatsPoutre from './Dim/ResultatsPoutre';
 
 import FormFerr from '../../Ferr/FormFerr';
@@ -79,6 +79,12 @@ export default function PoutrePage() {
   // Dimentionnement
   //
 
+  const [selectedModes, setSelectedModes] = useState<CalculationModes>({
+    elu: false,
+    els: false,
+    effortTranchant: false,
+  });
+
   const [formData, setFormData] = useState<Record<string, string>>({
     largeur: '',
     hauteur: '',
@@ -92,6 +98,25 @@ export default function PoutrePage() {
 
   const [results, setResults] = useState<(BaseResults) | null>(null);
 
+  const handleModeToggle = (mode: keyof CalculationModes) => {
+    setSelectedModes((prev) => ({ ...prev, [mode]: !prev[mode] }));
+    setErrorTitle(null);
+    setErrorMessage(null);
+    setResults(null);
+  };
+
+  const handleToggleAllModes = () => {
+    const allSelected = selectedModes.elu && selectedModes.els && selectedModes.effortTranchant;
+    setSelectedModes({
+      elu: !allSelected,
+      els: !allSelected,
+      effortTranchant: !allSelected,
+    });
+    setErrorTitle(null);
+    setErrorMessage(null);
+    setResults(null);
+  };
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
   ) => {
@@ -103,15 +128,17 @@ export default function PoutrePage() {
   };
 
   const validate = () => {
-    const requiredFields = [
-      'largeur',
-      'hauteur',
-      'Mu',
-      'Mser',
-      'Vu',
-      'fc28',
-      'fe',
-    ];
+    if (!selectedModes.elu && !selectedModes.els && !selectedModes.effortTranchant) {
+      setErrorTitle('Mode de calcul requis');
+      setErrorMessage('Veuillez sélectionner au moins un mode de calcul (ELU, ELS ou Effort tranchant).');
+      return false;
+    }
+
+    const requiredFields = ['largeur', 'hauteur', 'fc28', 'fe'];
+    if (selectedModes.elu) requiredFields.push('Mu');
+    if (selectedModes.els) requiredFields.push('Mser');
+    if (selectedModes.effortTranchant) requiredFields.push('Vu');
+
     for (const key of requiredFields) {
       const value = formData[key];
       if (!value || value.trim() === '' || isNaN(Number(value))) {
@@ -130,12 +157,14 @@ export default function PoutrePage() {
     const data: FormData = {
       largeur: Number(formData.largeur),
       hauteur: Number(formData.hauteur),
-      fissuration: formData.fissuration,
-      Mu: Number(formData.Mu),
-      Mser: Number(formData.Mser),
-      Vu: Number(formData.Vu),
+      modes: { ...selectedModes },
       fc28: Number(formData.fc28),
       fe: Number(formData.fe),
+      ...(selectedModes.elu ? { Mu: Number(formData.Mu) } : {}),
+      ...(selectedModes.els ? { Mser: Number(formData.Mser) } : {}),
+      ...(selectedModes.effortTranchant
+        ? { Vu: Number(formData.Vu), fissuration: formData.fissuration }
+        : {}),
     };
 
     const base = calculerBaseResultats(data);
@@ -257,6 +286,9 @@ export default function PoutrePage() {
           {activeTab === 'dim' && (
             <FormPoutre
               formData={formData}
+              selectedModes={selectedModes}
+              onModeToggle={handleModeToggle}
+              onToggleAllModes={handleToggleAllModes}
               onChange={handleChange}
               onSubmit={handleSubmit}
             />
@@ -300,7 +332,7 @@ export default function PoutrePage() {
             </div>
 
             <AnimatePresence>
-              {results && !results.warning && (
+              {results && !results.warning && (results.modes.elu || results.modes.els) && (
                 <motion.div 
                   initial={{ y: 50, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
@@ -309,13 +341,19 @@ export default function PoutrePage() {
                   className="fixed bottom-6 left-1/2 -translate-x-1/2 bg-white dark:bg-slate-900 shadow-2xl border border-blue-100 dark:border-slate-800 rounded-2xl p-4 lg:space-x-6 z-50 flex items-center justify-between lg:min-w-[500px] flex-col lg:flex-row text-center lg:text-left space-y-2 lg:space-y-0 transition-colors duration-300"
 
                 >
-                  {/* Résumé des 4 sections */}
+                  {/* Résumé des sections calculées */}
                   <div className="flex flex-col">
                     <span className="font-bold text-blue-600 dark:text-blue-400 block text-sm">Calcul terminé !</span>
                     <div className="flex space-x-4 text-[11px]">
-                      <p className="text-slate-500 dark:text-slate-400">ELU: <span className="font-semibold text-slate-700 dark:text-slate-200">{results.Ast} / {results.Asc} cm²</span></p>
-                      <div className="hidden lg:block w-px bg-slate-200 dark:bg-slate-800"></div>
-                      <p className="text-slate-500 dark:text-slate-400">ELS: <span className="font-semibold text-slate-700 dark:text-slate-200">{results.Asts} / {results.Ascs} cm²</span></p>
+                      {results.modes.elu && (
+                        <p className="text-slate-500 dark:text-slate-400">ELU: <span className="font-semibold text-slate-700 dark:text-slate-200">{results.Ast} / {results.Asc} cm²</span></p>
+                      )}
+                      {results.modes.elu && results.modes.els && (
+                        <div className="hidden lg:block w-px bg-slate-200 dark:bg-slate-800"></div>
+                      )}
+                      {results.modes.els && (
+                        <p className="text-slate-500 dark:text-slate-400">ELS: <span className="font-semibold text-slate-700 dark:text-slate-200">{results.Asts} / {results.Ascs} cm²</span></p>
+                      )}
                     </div>
                   </div>
 

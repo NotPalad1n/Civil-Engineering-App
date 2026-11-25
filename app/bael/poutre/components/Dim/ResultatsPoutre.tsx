@@ -5,35 +5,26 @@ import { InlineMath } from 'react-katex';
 import { toPng } from 'html-to-image';
 import jsPDF from 'jspdf';
 
-import { CadresResults, Warning } from './calculs';
-
-interface Results {
-  Ast?: number;
-  Asc?: number;
-  Asts?: number;
-  Ascs?: number;
-  Stmax?: number;
-  St?: number;
-  phiT?: number;
-  cadresResults?: CadresResults;
-  warning?: Warning | null;
-  largeur?: number;
-  h?: number;
-  Mu?: number;
-  Mser?: number;
-  Vu?: number;
-  fc28?: number;
-  fe?: number;
-  fissuration?: string;
-}
+import { BaseResults } from './calculs';
 
 interface ResultatsPoutreProps {
-  results: Results | null;
+  results: BaseResults | null;
 }
+
+const ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
 
 export default function ResultatsPoutre({ results }: ResultatsPoutreProps) {
   const printRef = useRef<HTMLDivElement>(null);
-  
+
+  let nextSectionIndex = 3; // I, II, III are always Dimensions, Sollicitations, Matériaux
+  const eluSectionNum = results?.modes.elu ? ROMAN_NUMERALS[nextSectionIndex++] : null;
+  const elsSectionNum = results?.modes.els ? ROMAN_NUMERALS[nextSectionIndex++] : null;
+  const shearSectionNum = results?.modes.effortTranchant ? ROMAN_NUMERALS[nextSectionIndex++] : null;
+  const repartitionSectionNum =
+    results?.modes.effortTranchant && (results.cadresResults || results.warning)
+      ? ROMAN_NUMERALS[nextSectionIndex++]
+      : null;
+
   const handleDownloadPdf = async () => {
     if (!printRef.current || !results) return;
 
@@ -56,7 +47,7 @@ export default function ResultatsPoutre({ results }: ResultatsPoutreProps) {
       pdf.save(`Note_de_calcul_Poutre.pdf`);
 
     } catch (err) {
-    console.error(err);
+      console.error(err);
     }
 
   };
@@ -93,8 +84,18 @@ export default function ResultatsPoutre({ results }: ResultatsPoutreProps) {
               <InlineMath math={`\\text{II. Sollicitations}`} />
             </div>
             <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
-              <InlineMath math={`M_{u} = ${results.Mu}~\\text{kN m ; } M_{ser} = ${results.Mser}~\\text{kN m}`} />
-              <InlineMath math={`V_{u} = ${results.Vu}~\\text{kN}`} />
+              {results.modes.elu && results.modes.els && (
+                <InlineMath math={`M_{u} = ${results.Mu}~\\text{kN m ; } M_{ser} = ${results.Mser}~\\text{kN m}`} />
+              )}
+              {results.modes.elu && !results.modes.els && (
+                <InlineMath math={`M_{u} = ${results.Mu}~\\text{kN m}`} />
+              )}
+              {!results.modes.elu && results.modes.els && (
+                <InlineMath math={`M_{ser} = ${results.Mser}~\\text{kN m}`} />
+              )}
+              {results.modes.effortTranchant && (
+                <InlineMath math={`V_{u} = ${results.Vu}~\\text{kN}`} />
+              )}
             </div>
           </section>
 
@@ -108,47 +109,53 @@ export default function ResultatsPoutre({ results }: ResultatsPoutreProps) {
             </div>
           </section>
 
-          {/* IV. Résultats à l’ELU */}
-          <section className="w-full">
-            <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
-              <InlineMath math={`\\text{IV. Résultats à l’ELU}`} />
-            </div>
-            <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
-              <InlineMath math={`A_{st} = ${results.Ast}~\\text{cm}^2`} />
-              <InlineMath math={`A_{sc} = ${results.Asc}~\\text{cm}^2`} />
-            </div>
-          </section>
+          {/* Résultats à l’ELU */}
+          {results.modes.elu && eluSectionNum && (
+            <section className="w-full">
+              <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
+                <InlineMath math={`\\text{${eluSectionNum}. Résultats à l’ELU}`} />
+              </div>
+              <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
+                <InlineMath math={`A_{st} = ${results.Ast}~\\text{cm}^2`} />
+                <InlineMath math={`A_{sc} = ${results.Asc}~\\text{cm}^2`} />
+              </div>
+            </section>
+          )}
           
-          {/* V. Résultats à l’ELS */}
-          <section className="w-full">
-            <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
-              <InlineMath math={`\\text{V. Résultats à l’ELS}`} />
-            </div>
-            <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
-              <InlineMath math={`A_{st} = ${results.Asts}~\\text{cm}^2`} />
-              <InlineMath math={`A_{sc} = ${results.Ascs}~\\text{cm}^2`} />
-            </div>
-          </section>
+          {/* Résultats à l’ELS */}
+          {results.modes.els && elsSectionNum && (
+            <section className="w-full">
+              <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
+                <InlineMath math={`\\text{${elsSectionNum}. Résultats à l’ELS}`} />
+              </div>
+              <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
+                <InlineMath math={`A_{st} = ${results.Asts}~\\text{cm}^2`} />
+                <InlineMath math={`A_{sc} = ${results.Ascs}~\\text{cm}^2`} />
+              </div>
+            </section>
+          )}
 
-          {/* VI. Résultats de l’Effort tranchant */}
-          <section className="w-full">
-            <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
-              <InlineMath math={`\\text{VI. Résultats de l’Effort tranchant}`} />
-            </div>
-            <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
-              <InlineMath math={`\\text{fissurations : ${results.fissuration}}`} />
-              <InlineMath math={`S_t = ${results.St}~\\text{cm}`} />
-              <InlineMath math={`S_{t\\max} = ${results.Stmax}~\\text{cm}`} />
-            </div>
-          </section>
+          {/* Résultats de l’Effort tranchant */}
+          {results.modes.effortTranchant && shearSectionNum && (
+            <section className="w-full">
+              <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
+                <InlineMath math={`\\text{${shearSectionNum}. Résultats de l’Effort tranchant}`} />
+              </div>
+              <div className="flex flex-col items-center bg-white dark:bg-slate-950/60 border border-slate-200/60 dark:border-slate-800/80 py-3 rounded text-slate-900 dark:text-slate-100">
+                <InlineMath math={`\\text{fissurations : ${results.fissuration}}`} />
+                <InlineMath math={`S_t = ${results.St}~\\text{cm}`} />
+                <InlineMath math={`S_{t\\max} = ${results.Stmax}~\\text{cm}`} />
+              </div>
+            </section>
+          )}
 
-          {/* IV. Répartition des armatures transversales */}
-          {/* On n'affiche la section que si cadresResults existe ET qu'il n'y a pas de warning */}
-          {results.cadresResults && !results.warning && (
+          {/* Répartition des armatures transversales */}
+          {/* On n'affiche la section que si effortTranchant est sélectionné, cadresResults existe ET qu'il n'y a pas de warning */}
+          {results.modes.effortTranchant && results.cadresResults && !results.warning && repartitionSectionNum && (
             <section className="w-full">
               {/* Titre avec bordure bleue à gauche */}
               <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
-                <InlineMath math={`\\text{VII. Répartition des armatures}`} />
+                <InlineMath math={`\\text{${repartitionSectionNum}. Répartition des armatures}`} />
               </div>
 
               {/* Bloc de résultats à fond gris */}
@@ -180,35 +187,34 @@ export default function ResultatsPoutre({ results }: ResultatsPoutreProps) {
           )}
 
           {/* Affichage de l'alerte de dimensionnement si elle existe */}
-          {results.warning && (
+          {results.modes.effortTranchant && results.warning && repartitionSectionNum && (
             <section className="w-full">
 
-            {/* Titre avec bordure bleue à gauche */}
-            <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
-              <InlineMath math={`\\text{VII. Répartition des armatures}`} />
-            </div>
+              {/* Titre avec bordure bleue à gauche */}
+              <div className="text-left text-slate-800 dark:text-slate-200 font-bold mb-2 border-l-4 border-blue-600 dark:border-blue-500 pl-2">
+                <InlineMath math={`\\text{${repartitionSectionNum}. Répartition des armatures}`} />
+              </div>
 
-            <div className="flex items-start gap-3 p-4 bg-red-50 dark:bg-red-950/60 border-l-4 border-red-600 dark:border-red-500 rounded-r-lg shadow-sm">
-              {/* Icône d'alerte */}
-              <div className="mt-0.5">
-                <svg className="w-5 h-5 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                </svg>
-              </div>
-              
-              <div className="flex flex-col">
-                <p className="text-red-800 dark:text-red-200 font-bold text-sm">Alerte de dimensionnement</p>
+              <div className="flex items-start gap-3 p-4 bg-red-50 dark:bg-red-950/60 border-l-4 border-red-600 dark:border-red-500 rounded-r-lg shadow-sm">
+                {/* Icône d'alerte */}
+                <div className="mt-0.5">
+                  <svg className="w-5 h-5 text-red-600 dark:text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                  </svg>
+                </div>
                 
-                {/* Phrase de l'erreur avec LaTeX uniquement sur le symbole */}
-                <p className="text-red-700 dark:text-red-300 text-sm italic">
-                  Section insuffisante : <InlineMath math="\tau_u" /> ({results.warning.tauU} MPa) 
-                  dépasse la limite de {results.warning.limit} MPa.
-                </p>
+                <div className="flex flex-col">
+                  <p className="text-red-800 dark:text-red-200 font-bold text-sm">Alerte de dimensionnement</p>
+                  
+                  {/* Phrase de l'erreur avec LaTeX uniquement sur le symbole */}
+                  <p className="text-red-700 dark:text-red-300 text-sm italic">
+                    Section insuffisante : <InlineMath math="\tau_u" /> ({results.warning.tauU} MPa) 
+                    dépasse la limite de {results.warning.limit} MPa.
+                  </p>
+                </div>
               </div>
-            </div>
 
             </section>
-
           )}
 
           {/* Footer */}
